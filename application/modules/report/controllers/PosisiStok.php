@@ -134,6 +134,135 @@ class PosisiStok extends Public_Controller {
         display_json( $this->result );
     }
 
+    /**
+     * Harga terakhir (harga > 0) tiap item di gudang sampai tanggal tertentu.
+     * $pasangan : array( array(item_kode, tanggal), ... )
+     * Hasil     : array( 'item_kode|tanggal' => harga ), pasangan tanpa harga tidak ikut.
+     */
+    private function getHargaTerakhir($gudang, $pasangan) {
+        $hasil = array();
+        if ( empty($pasangan) ) {
+            return $hasil;
+        }
+
+        $kutip = function ($list) {
+            return "'".implode("','", array_map(function ($x) { return str_replace("'", "''", $x); }, $list))."'";
+        };
+
+        $item = array();
+        $tanggal = array();
+        foreach ($pasangan as $v_pasangan) {
+            $item[ $v_pasangan[0] ] = $v_pasangan[0];
+            $tanggal[ $v_pasangan[1] ] = $v_pasangan[1];
+        }
+
+        // 1) Harga yang tercatat langsung pada posisi stok di tanggal tersebut (kasus terbanyak)
+        $m_conf = new \Model\Storage\Conf();
+        $d_langsung = $m_conf->hydrateRaw(
+            "
+                select st.tanggal, sh.item_kode, sh.harga
+                from stok_harga sh
+                join
+                    stok_tanggal st
+                    on
+                        sh.id_header = st.id
+                where
+                    st.gudang_kode = ? and
+                    st.tanggal in (".$kutip($tanggal).") and
+                    sh.harga > 0
+                order by
+                    sh.id asc
+            ",
+            array($gudang)
+        );
+        foreach ($d_langsung->toArray() as $v_harga) {
+            $key = $v_harga['item_kode'].'|'.substr($v_harga['tanggal'], 0, 10);
+            if ( isset($pasangan[ $key ]) && !isset($hasil[ $key ]) ) {
+                $hasil[ $key ] = $v_harga['harga'];
+            }
+        }
+
+        // 2) Sisanya: cari harga di tanggal sebelumnya, hanya untuk item yang memang pernah punya harga
+        $sisa = array();
+        foreach ($pasangan as $key => $v_pasangan) {
+            if ( !isset($hasil[ $key ]) ) {
+                $sisa[ $key ] = $v_pasangan;
+            }
+        }
+
+        if ( !empty($sisa) ) {
+            $item_sisa = array();
+            foreach ($sisa as $v_sisa) {
+                $item_sisa[ $v_sisa[0] ] = $v_sisa[0];
+            }
+
+            $m_conf = new \Model\Storage\Conf();
+            $d_awal = $m_conf->hydrateRaw(
+                "
+                    select sh.item_kode, min(st.tanggal) as tgl_awal
+                    from stok_harga sh
+                    join
+                        stok_tanggal st
+                        on
+                            sh.id_header = st.id
+                    where
+                        st.gudang_kode = ? and
+                        sh.harga > 0 and
+                        sh.item_kode in (".$kutip($item_sisa).")
+                    group by
+                        sh.item_kode
+                ",
+                array($gudang)
+            );
+            $tgl_awal = array();
+            foreach ($d_awal->toArray() as $v_awal) {
+                $tgl_awal[ $v_awal['item_kode'] ] = substr($v_awal['tgl_awal'], 0, 10);
+            }
+
+            $cari = array();
+            foreach ($sisa as $key => $v_sisa) {
+                if ( isset($tgl_awal[ $v_sisa[0] ]) && $tgl_awal[ $v_sisa[0] ] <= $v_sisa[1] ) {
+                    $cari[ $key ] = "('".str_replace("'", "''", $v_sisa[0])."','".str_replace("'", "''", $v_sisa[1])."')";
+                }
+            }
+
+            foreach (array_chunk($cari, 300, true) as $v_chunk) {
+                $m_conf = new \Model\Storage\Conf();
+                $d_harga = $m_conf->hydrateRaw(
+                    "
+                        select p.item_kode, p.tgl, h.harga
+                        from (values ".implode(',', $v_chunk).") p(item_kode, tgl)
+                        outer apply
+                            (
+                                select top 1 sh.harga
+                                from stok_harga sh
+                                join
+                                    stok_tanggal st
+                                    on
+                                        sh.id_header = st.id
+                                where
+                                    st.gudang_kode = ? and
+                                    sh.item_kode = p.item_kode and
+                                    sh.harga > 0 and
+                                    st.tanggal <= p.tgl
+                                order by
+                                    st.tanggal desc,
+                                    sh.id asc
+                            ) h
+                    ",
+                    array($gudang)
+                );
+                foreach ($d_harga->toArray() as $v_harga) {
+                    if ( $v_harga['harga'] !== null ) {
+                        $hasil[ $v_harga['item_kode'].'|'.$v_harga['tgl'] ] = $v_harga['harga'];
+                    }
+                }
+            }
+        }
+
+        return $hasil;
+    }
+
     public function mappingDataReportNew($start_date, $end_date, $gudang, $item, $group_item) {
         $sql_item = null;
         if ( !in_array('all', $item) ) {
@@ -220,46 +349,51 @@ class PosisiStok extends Public_Controller {
 
         $data = null;
         if ( $d_conf->count() ) {
-            foreach ($d_conf as $key => $v_data) {
-                $tgl_stok = $v_data['tanggal'];
-                if ( empty($tgl_stok) ) {
-                    $m_conf = new \Model\Storage\Conf();
-                    $sql = "
-                        select max(st.tanggal) as tgl_stok from stok s
-                        left join
-                            stok_tanggal st
-                            on
-                                s.id_header = st.id
-                        where
-                            st.gudang_kode = '".$v_data['gudang_kode']."' and
-                            s.item_kode = '".$v_data['item_kode']."'
-                    ";
-                    $d_tgl_stok = $m_conf->hydrateRaw( $sql );
-
-                    if ( $d_tgl_stok->count() > 0 ) {
-                        $tgl_stok = $d_tgl_stok->toArray()[0]['tgl_stok'];
-                    }
-                }
-
-                $m_conf = new \Model\Storage\Conf();
-                $sql = "
-                    select sh.* from stok_harga sh
-                    left join
+            // Tanggal stok terakhir (untuk baris yang tidak punya stok di rentang tanggal)
+            // dan harga terakhir dicari sekaligus untuk semua baris, bukan satu query per baris.
+            $m_conf = new \Model\Storage\Conf();
+            $d_tgl_terakhir = $m_conf->hydrateRaw(
+                "
+                    select s.item_kode, max(st.tanggal) as tgl_stok
+                    from stok s
+                    join
                         stok_tanggal st
                         on
-                            sh.id_header = st.id
+                            s.id_header = st.id
                     where
-                        st.tanggal <= '".$tgl_stok."' and
-                        sh.harga > 0 and
-                        st.gudang_kode = '".$v_data['gudang_kode']."' and
-                        sh.item_kode = '".$v_data['item_kode']."'
-                    order by
-                        st.tanggal desc
-                ";
-                $d_hrg = $m_conf->hydrateRaw( $sql );
+                        st.gudang_kode = ?
+                    group by
+                        s.item_kode
+                ",
+                array($gudang)
+            );
+            $tgl_terakhir = array();
+            foreach ($d_tgl_terakhir->toArray() as $v_tgl) {
+                $tgl_terakhir[ $v_tgl['item_kode'] ] = $v_tgl['tgl_stok'];
+            }
+
+            $tgl_baris = array();
+            $pasangan = array();
+            foreach ($d_conf as $key => $v_data) {
+                $tgl_stok = $v_data['tanggal'];
+                if ( empty($tgl_stok) && isset($tgl_terakhir[ $v_data['item_kode'] ]) ) {
+                    $tgl_stok = $tgl_terakhir[ $v_data['item_kode'] ];
+                }
+
+                $tgl_baris[ $key ] = $tgl_stok;
+                if ( !empty($tgl_stok) ) {
+                    $pasangan[ $v_data['item_kode'].'|'.$tgl_stok ] = array($v_data['item_kode'], $tgl_stok);
+                }
+            }
+
+            $harga_terakhir = $this->getHargaTerakhir( $gudang, $pasangan );
+
+            foreach ($d_conf as $key => $v_data) {
+                $tgl_stok = $tgl_baris[ $key ];
+
                 $harga_beli = 0;
-                if ( $d_hrg->count() > 0 ) {
-                    $harga_beli = $d_hrg->toArray()[0]['harga'];
+                if ( !empty($tgl_stok) && isset($harga_terakhir[ $v_data['item_kode'].'|'.$tgl_stok ]) ) {
+                    $harga_beli = $harga_terakhir[ $v_data['item_kode'].'|'.$tgl_stok ];
                 }
 
                 if ( !isset($data[ $v_data['gudang_kode'] ]) ) {
@@ -321,30 +455,45 @@ class PosisiStok extends Public_Controller {
                 $kode_gudang = $v_data['gudang_kode'];
 
                 $conf = new \Model\Storage\Conf();
+                // stok dijumlahkan per item lebih dulu, baru digabung dengan data item (jauh lebih cepat)
                 $sql = "
-                    select 
-                        s.id_header,
-                        s.item_kode,
+                    select
+                        x.id_header,
+                        x.item_kode,
                         st.tanggal,
-                        sum(s.sisa_stok) as sisa_stok,
+                        x.sisa_stok,
                         i.nama as nama,
                         i.group_kode,
                         gi.nama as nama_group,
                         isatuan.satuan
-                    from stok s
-                    right join
+                    from
+                        (
+                            select
+                                s.id_header,
+                                s.item_kode,
+                                sum(s.sisa_stok) as sisa_stok
+                            from stok s
+                            where
+                                s.id_header = $id_stok_tanggal and
+                                s.gudang_kode = '$kode_gudang'
+                                ".$sql_item."
+                            group by
+                                s.id_header,
+                                s.item_kode
+                        ) x
+                    join
                         stok_tanggal st
                         on
-                            s.id_header = st.id
-                    right join
+                            x.id_header = st.id
+                    join
                         item i
                         on
-                            s.item_kode = i.kode
-                    right join
+                            x.item_kode = i.kode
+                    join
                         group_item gi
                         on
                             i.group_kode = gi.kode
-                    right join
+                    join
                         (
                             select is1.* from item_satuan is1
                             right join
@@ -358,18 +507,8 @@ class PosisiStok extends Public_Controller {
                         on
                             i.kode = isatuan.item_kode
                     where
-                        s.id_header = $id_stok_tanggal and
-                        s.gudang_kode = '$kode_gudang'
-                        ".$sql_item."
+                        1 = 1
                         ".$sql_group_item."
-                    group by
-                        s.id_header,
-                        s.item_kode,
-                        st.tanggal,
-                        i.nama,
-                        i.group_kode,
-                        gi.nama,
-                        isatuan.satuan
                 ";
 
                 $d_conf_stok = $conf->hydrateRaw($sql);
@@ -377,26 +516,22 @@ class PosisiStok extends Public_Controller {
                 if ( $d_conf_stok->count() > 0 ) {
                     $d_conf_stok = $d_conf_stok->toArray();
 
+                    // harga seluruh item pada posisi stok ini diambil sekaligus
+                    $conf = new \Model\Storage\Conf();
+                    $d_harga_header = $conf->hydrateRaw("select sh.item_kode, sh.harga from stok_harga sh where sh.id_header = $id_stok_tanggal order by sh.id asc");
+                    $harga_header = array();
+                    foreach ($d_harga_header->toArray() as $v_harga_header) {
+                        if ( !array_key_exists($v_harga_header['item_kode'], $harga_header) ) {
+                            $harga_header[ $v_harga_header['item_kode'] ] = $v_harga_header['harga'];
+                        }
+                    }
+
                     foreach ($d_conf_stok as $k_det => $v_det) {
                         $id_header = $v_det['id_header'];
                         $item_kode = $v_det['item_kode'];
                         $tanggal = substr($v_det['tanggal'], 0, 10);
 
-                        $conf = new \Model\Storage\Conf();
-                        $sql = "
-                            select * from stok_harga sh
-                            where
-                                sh.id_header = $id_header and
-                                sh.item_kode = '$item_kode'
-                        ";
-                        $d_harga = $conf->hydrateRaw($sql);
-
-                        $harga_beli = 0;
-                        if ( $d_harga->count() > 0 ) {
-                            $d_harga = $d_harga->toArray();
-
-                            $harga_beli = $d_harga[0]['harga'];
-                        }
+                        $harga_beli = array_key_exists($item_kode, $harga_header) ? $harga_header[ $item_kode ] : 0;
 
                         $key_item = $v_det['nama'].' | '.$v_det['item_kode'];
 
