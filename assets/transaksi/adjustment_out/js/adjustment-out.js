@@ -123,6 +123,7 @@ var adjout = {
         var tr_clone = $(tr).clone();
 
         $(tr_clone).find('input, select').val('');
+        $(tr_clone).find('select.satuan').html('<option value="">Pilih Satuan</option>').attr('disabled', 'disabled');
 
         $(tr_clone).find('[data-tipe=integer],[data-tipe=angka],[data-tipe=decimal], [data-tipe=decimal3],[data-tipe=decimal4], [data-tipe=number]').each(function(){
             // $(this).priceFormat(Config[$(this).data('tipe')]);
@@ -327,6 +328,201 @@ var adjout = {
             }
         });
     }, // end - hitungStok
+
+    importForm: function() {
+        $.get('transaksi/AdjustmentOut/importForm',{
+        },function(data){
+            var _options = {
+                className : 'veryWidth',
+                message : data,
+                size : 'large',
+            };
+            bootbox.dialog(_options).bind('shown.bs.modal', function(){
+                var modal_dialog = $(this).find('.modal-dialog');
+
+                $(modal_dialog).css({'max-width' : '40%'});
+                $(modal_dialog).css({'width' : '40%'});
+
+                var modal_header = $(this).find('.modal-header');
+                $(modal_header).css({'padding-top' : '0px'});
+
+                $('.modal').removeAttr('tabindex');
+            });
+        },'html');
+    }, // end - importForm
+
+    showNameFileImport: function(elm) {
+        var _label = $(elm).closest('label');
+        var _a = _label.prev('a[name=dokumen]');
+        var _file = $(elm).get(0).files[0];
+        var _type = _file['name'].split('.').pop().toLowerCase();
+
+        if ( _type == 'xlsx' ) {
+            _a.removeClass('hide');
+            _a.attr('title', _file['name']);
+            _a.attr('href', URL.createObjectURL(_file));
+            _a.text( _file['name'] );
+        } else {
+            $(elm).val('');
+            _a.addClass('hide');
+            bootbox.alert('Format file harus .xlsx. Mohon attach ulang.');
+        }
+
+        // setiap ganti file, hasil cek sebelumnya jadi tidak berlaku lagi
+        $(elm).closest('form').find('.hasil_cek').html('');
+        $(elm).closest('form').find('.btn-import').attr('disabled', 'disabled');
+    }, // end - showNameFileImport
+
+    cekImport: function(elm) {
+        var form = $(elm).closest('form');
+        var file_tmp = form.find('.file_lampiran').get(0).files ? form.find('.file_lampiran').get(0).files[0] : null;
+
+        if ( empty(form.find('.file_lampiran').val()) ) {
+            bootbox.alert('Harap isi lampiran terlebih dahulu.');
+        } else {
+            var formData = new FormData();
+            formData.append('file', file_tmp);
+
+            $.ajax({
+                url: 'transaksi/AdjustmentOut/cekImport',
+                dataType: 'json',
+                type: 'post',
+                processData: false,
+                contentType: false,
+                data: formData,
+                beforeSend: function() { showLoading(); },
+                success: function(data) {
+                    hideLoading();
+                    if ( data.status == 1 ) {
+                        form.find('.hasil_cek').html('<div class="alert alert-success" style="margin-top: 10px;">'+data.message+'</div>');
+                        form.find('.btn-import').removeAttr('disabled');
+                    } else if ( data.status == 2 ) {
+                        form.find('.hasil_cek').html('<div class="alert alert-danger" style="margin-top: 10px; max-height: 300px; overflow-y: auto;">'+data.content+'</div>');
+                        form.find('.btn-import').attr('disabled', 'disabled');
+                    } else {
+                        form.find('.hasil_cek').html('');
+                        form.find('.btn-import').attr('disabled', 'disabled');
+                        bootbox.alert(data.message);
+                    }
+                }
+            });
+        }
+    }, // end - cekImport
+
+    importExcel: function(elm) {
+        var modal = $(elm).closest('.modal');
+
+        bootbox.confirm('Apakah anda yakin ingin meng-import data Adjustment Out dari file ini ?', function (result) {
+            if ( result ) {
+                $.ajax({
+                    url: 'transaksi/AdjustmentOut/importExcel',
+                    dataType: 'json',
+                    type: 'post',
+                    beforeSend: function() { showLoading('Simpan & Hitung Stok . . .'); },
+                    success: function(data) {
+                        hideLoading();
+                        if ( data.status == 1 ) {
+                            bootbox.alert(data.message, function() {
+                                $(modal).modal('hide');
+                                location.reload();
+                            });
+                        } else if ( data.status == 2 ) {
+                            $(modal).find('.hasil_cek').html('<div class="alert alert-danger" style="margin-top: 10px; max-height: 300px; overflow-y: auto;">'+data.content+'</div>');
+                            $(modal).find('.btn-import').attr('disabled', 'disabled');
+                        } else {
+                            bootbox.alert(data.message);
+                        };
+                    },
+                });
+            }
+        });
+    }, // end - importExcel
+
+    edit: function() {
+        var dcontent = $('#action');
+
+        var err = 0;
+        $.map( $(dcontent).find('[data-required=1]'), function(ipt) {
+            if ( empty($(ipt).val()) ) {
+                $(ipt).parent().addClass('has-error');
+                err++;
+            } else {
+                $(ipt).parent().removeClass('has-error');
+            }
+        });
+
+        if ( err > 0 ) {
+            bootbox.alert('Harap lengkapi data terlebih dahulu.');
+        } else {
+            bootbox.confirm('Apakah anda yakin ingin menyimpan perubahan data ?', function(result) {
+                if ( result ) {
+                    var detail = $.map( $(dcontent).find('table tbody tr'), function(_tr) {
+                        var _detail = {
+                            'item_kode': $(_tr).find('.item').val(),
+                            'jumlah': numeral.unformat( $(_tr).find('.jumlah').val() ),
+
+                            'satuan': $(_tr).find('.satuan').val(),
+                            'pengali': $(_tr).find('.satuan option:selected').attr('data-pengali')
+                        };
+
+                        return _detail;
+                    });
+
+                    var data = {
+                        'kode': $(dcontent).find('.kode_adjout').val(),
+                        'gudang': $(dcontent).find('select.gudang').val(),
+                        'tgl_adjust': dateSQL( $(dcontent).find('#TglAdjust').data('DateTimePicker').date() ),
+                        'keterangan': $(dcontent).find('.keterangan').val().toUpperCase(),
+                        'detail': detail
+                    };
+
+                    $.ajax({
+                        url: 'transaksi/AdjustmentOut/edit',
+                        dataType: 'json',
+                        type: 'post',
+                        data: {
+                            'params': data
+                        },
+                        beforeSend: function() { showLoading('Simpan & Hitung Stok . . .'); },
+                        success: function(data) {
+                            hideLoading();
+                            bootbox.alert(data.message, function() {
+                                if ( data.status == 1 ) {
+                                    location.reload();
+                                }
+                            });
+                        },
+                    });
+                }
+            });
+        }
+    }, // end - edit
+
+    delete: function(elm) {
+        bootbox.confirm('Apakah anda yakin ingin menghapus data Adjustment Out ini ? Stok akan dihitung ulang.', function(result) {
+            if ( result ) {
+                $.ajax({
+                    url: 'transaksi/AdjustmentOut/delete',
+                    dataType: 'json',
+                    type: 'post',
+                    data: {
+                        'params': {
+                            'kode': $(elm).attr('data-kode')
+                        }
+                    },
+                    beforeSend: function() { showLoading('Hapus & Hitung Stok . . .'); },
+                    success: function(data) {
+                        hideLoading();
+                        bootbox.alert(data.message, function() {
+                            if ( data.status == 1 ) {
+                                location.reload();
+                            }
+                        });
+                    },
+                });
+            }
+        });
+    }, // end - delete
 };
 
 adjout.start_up();

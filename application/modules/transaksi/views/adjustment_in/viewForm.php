@@ -52,7 +52,7 @@
 				<?php foreach ($data['detail'] as $k_det => $v_det): ?>
 					<tr>
 						<td><?php echo $v_det['item']['nama']; ?></td>
-						<td class="text-center"><?php echo $v_det['item']['satuan']; ?></td>
+						<td class="text-center"><?php echo $v_det['satuan']; ?></td>
 						<td class="text-right"><?php echo angkaDecimal($v_det['jumlah']); ?></td>
 						<td class="text-right"><?php echo angkaDecimal($v_det['harga']); ?></td>
 						<td class="text-right"><?php echo angkaDecimal($v_det['jumlah'] * $v_det['harga']); ?></td>
@@ -79,3 +79,19 @@
 		</ul>
 	</div>
 </div>
+<?php if ( $akses['a_edit'] == 1 || $akses['a_delete'] == 1 ): ?>
+	<div class="col-xs-12 no-padding"><hr style="margin-top: 10px; margin-bottom: 10px;"></div>
+
+	<div class="col-xs-12 no-padding">
+		<?php if ( $akses['a_delete'] == 1 ): ?>
+			<div class="col-xs-6 no-padding" style="padding-right: 5px;">
+				<button type="button" class="col-xs-12 btn btn-danger" onclick="adjin.delete(this)" data-kode="<?php echo $data['kode_adjin']; ?>"><i class="fa fa-trash"></i> Hapus</button>
+			</div>
+		<?php endif ?>
+		<?php if ( $akses['a_edit'] == 1 ): ?>
+			<div class="col-xs-6 no-padding" style="padding-left: 5px;">
+				<button type="button" class="col-xs-12 btn btn-primary" onclick="adjin.changeTabActive(this)" data-href="action" data-edit="edit" data-id="<?php echo $data['kode_adjin']; ?>"><i class="fa fa-edit"></i> Edit</button>
+			</div>
+		<?php endif ?>
+	</div>
+<?php endif ?>

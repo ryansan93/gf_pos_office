@@ -1,4 +1,8 @@
 <div class="col-xs-12 no-padding">
+	<button type="button" class="col-xs-12 btn btn-default pull-right" onclick="adjin.importForm()"><i class="fa fa-upload"></i> Import Excel</button>
+</div>
+
+<div class="col-xs-12 no-padding" style="margin-top: 5px;">
 	<button type="button" class="col-xs-12 btn btn-success pull-right" onclick="adjin.changeTabActive(this)" data-href="action" data-edit=""><i class="fa fa-plus"></i> ADD</button>
 </div>
 
