@@ -106,12 +106,46 @@ class PenerimaanBarangMutasi extends Public_Controller {
         echo $html;
     }
 
+    /**
+     * Tampung stok milik mutasi terpilih ke #st lebih dulu, supaya query utama
+     * tidak mengolah seluruh tabel stok dan stok_harga (jutaan baris).
+     */
+    private function sqlStokMutasi($kondisi) {
+        return "
+            set nocount on;
+            if object_id('tempdb..#st') is not null drop table #st;
+
+            select
+                s.id_header,
+                s.item_kode,
+                st.kode_trans
+            into #st
+            from mutasi m
+            join
+                stok_trans st
+                on
+                    st.kode_trans = m.kode_mutasi
+            join
+                stok s
+                on
+                    s.id = st.id_header
+            where
+                ".$kondisi."
+            group by
+                s.id_header,
+                s.item_kode,
+                st.kode_trans,
+                cast(st.tbl_name as varchar(max));
+        ";
+    }
+
     public function getDataLists($start_date, $end_date) {
         // $m_mutasi = new \Model\Storage\Mutasi_model();
         // $d_mutasi = $m_mutasi->whereBetween('tgl_mutasi', [$start_date, $end_date])->with(['gudang_asal', 'gudang_tujuan'])->orderBy('tgl_mutasi', 'desc')->get();
 
         $m_conf = new \Model\Storage\Conf();
-        $sql = "
+        $kondisi = "m.tgl_mutasi between '".$start_date."' and '".$end_date."'";
+        $sql = $this->sqlStokMutasi($kondisi)."
             select
                 m.kode_mutasi,
                 m.nama_pic,
@@ -148,40 +182,21 @@ class PenerimaanBarangMutasi extends Public_Controller {
                 on
                     gi.kode = i.group_kode
             left join
-                (
-                    select  
-                        s.id_header, 
-                        s.item_kode, 
-                        st.kode_trans,
-                        sum(st.jumlah) as jumlah,
-                        cast(st.tbl_name as varchar(max)) as tbl_name
-                    from stok_trans st
-                    right join
-                        stok s
-                        on
-                            st.id_header = s.id
-                    group by
-                        s.id_header, 
-                        s.item_kode, 
-                        st.kode_trans,
-                        cast(st.tbl_name as varchar(max))
-                ) st
+                #st st
                 on
                     st.kode_trans = m.kode_mutasi and
                     st.item_kode = mi.item_kode
-            left join
+            outer apply
                 (
-                    select sh1.* from stok_harga sh1
-                    right join
-                        (select max(id) as id, id_header, item_kode from stok_harga group by id_header, item_kode) sh2
-                        on
-                            sh1.id = sh2.id
+                    select top 1 sh1.harga from stok_harga sh1
+                    where
+                        sh1.id_header = st.id_header and
+                        sh1.item_kode = mi.item_kode
+                    order by
+                        sh1.id desc
                 ) sh
-                on
-                    sh.id_header = st.id_header and
-                    sh.item_kode = mi.item_kode
             where
-                m.tgl_mutasi between '".$start_date."' and '".$end_date."'
+                ".$kondisi."
             group by
                 m.kode_mutasi,
                 m.nama_pic,
@@ -196,6 +211,8 @@ class PenerimaanBarangMutasi extends Public_Controller {
                 cast(gi.ket_coa as varchar(max)),
                 sh.harga,
                 mi.pengali
+            order by
+                m.kode_mutasi
         ";
         $d_mutasi = $m_conf->hydrateRaw( $sql );
 
@@ -238,7 +255,8 @@ class PenerimaanBarangMutasi extends Public_Controller {
         // $d_mutasi = $m_mutasi->where('kode_mutasi', $kode)->with(['gudang_asal', 'gudang_tujuan', 'detail'])->first();
 
         $m_conf = new \Model\Storage\Conf();
-        $sql = "
+        $kondisi = "m.kode_mutasi = '".$kode."'";
+        $sql = $this->sqlStokMutasi($kondisi)."
             select
                 m.kode_mutasi,
                 m.nama_pic,
@@ -283,40 +301,21 @@ class PenerimaanBarangMutasi extends Public_Controller {
                 on
                     gi.kode = i.group_kode
             left join
-                (
-                    select  
-                        s.id_header, 
-                        s.item_kode, 
-                        st.kode_trans,
-                        sum(st.jumlah) as jumlah,
-                        cast(st.tbl_name as varchar(max)) as tbl_name
-                    from stok_trans st
-                    right join
-                        stok s
-                        on
-                            st.id_header = s.id
-                    group by
-                        s.id_header, 
-                        s.item_kode, 
-                        st.kode_trans,
-                        cast(st.tbl_name as varchar(max))
-                ) st
+                #st st
                 on
                     st.kode_trans = m.kode_mutasi and
                     st.item_kode = mi.item_kode
-            left join
+            outer apply
                 (
-                    select sh1.* from stok_harga sh1
-                    right join
-                        (select max(id) as id, id_header, item_kode from stok_harga group by id_header, item_kode) sh2
-                        on
-                            sh1.id = sh2.id
+                    select top 1 sh1.harga from stok_harga sh1
+                    where
+                        sh1.id_header = st.id_header and
+                        sh1.item_kode = mi.item_kode
+                    order by
+                        sh1.id desc
                 ) sh
-                on
-                    sh.id_header = st.id_header and
-                    sh.item_kode = mi.item_kode
             where
-                m.kode_mutasi = '".$kode."'
+                ".$kondisi."
         ";
         $d_mutasi = $m_conf->hydrateRaw( $sql );
 
