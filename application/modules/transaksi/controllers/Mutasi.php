@@ -278,6 +278,58 @@ class Mutasi extends Public_Controller {
         echo json_encode($data);
     }
 
+    /**
+     * Stok item di gudang asal (dalam satuan dasar) pada tanggal mutasi,
+     * dipakai form entri untuk memberi peringatan bila jumlah melebihi stok.
+     * Stok = total sisa_stok pada posisi stok terakhir sampai tanggal mutasi.
+     */
+    public function getStok() {
+        $asal = $this->input->get('asal');
+        $item = $this->input->get('item');
+        $tgl_mutasi = $this->input->get('tgl_mutasi');
+
+        $stok = 0;
+        $tgl_stok = null;
+
+        if ( !empty($asal) && !empty($item) && !empty($tgl_mutasi) ) {
+            $m_conf = new \Model\Storage\Conf();
+            $sql = "
+                select
+                    isnull(sum(s.sisa_stok), 0) as stok,
+                    max(h.tanggal) as tgl_stok
+                from
+                    (
+                        select top 1 st.id, st.tanggal from stok_tanggal st
+                        where
+                            st.gudang_kode = ? and
+                            st.tanggal <= ?
+                        order by
+                            st.tanggal desc
+                    ) h
+                left join
+                    stok s
+                    on
+                        s.id_header = h.id and
+                        s.item_kode = ?
+            ";
+            $d_stok = $m_conf->hydrateRaw( $sql, array($asal, $tgl_mutasi, $item) );
+
+            if ( $d_stok->count() > 0 ) {
+                $d_stok = $d_stok->toArray()[0];
+                $stok = (float) $d_stok['stok'];
+                $tgl_stok = $d_stok['tgl_stok'];
+            }
+        }
+
+        $this->result['status'] = 1;
+        $this->result['content'] = array(
+            'stok' => $stok,
+            'tgl_stok' => $tgl_stok
+        );
+
+        display_json( $this->result );
+    }
+
     public function loadForm()
     {
         $id = $this->input->get('id');

@@ -45,6 +45,15 @@ var mutasi = {
         //     // mutasi.getHargaItem();
         // });
         $('select.asal').select2();
+
+        // asal atau tanggal berubah: cek ulang stok semua baris (tanpa popup)
+        var cekUlangStok = function() {
+            $.map( $('#action table tbody').find('tr'), function(tr) {
+                mutasi.cekStok( $(tr), false );
+            });
+        };
+        $('select.asal').on('change', cekUlangStok);
+        $("#TglMutasi").on("dp.change", cekUlangStok);
         $('select.tujuan').select2();
 
         // mutasi.setSelect2Item( $('select.item') );
@@ -333,6 +342,9 @@ var mutasi = {
 
         $(tr_clone).find('input, select').val('');
         $(tr_clone).find('td.coa').text('');
+        $(tr_clone).find('.info-stok').remove();
+        $(tr_clone).find('.jumlah').css('border-color', '');
+        $(tr_clone).removeAttr('data-melebihi');
         $(tr_clone).find('td.harga').text(0);
 
         $(tr_clone).find('[data-tipe=integer],[data-tipe=angka],[data-tipe=decimal], [data-tipe=decimal3],[data-tipe=decimal4], [data-tipe=number]').each(function(){
@@ -557,7 +569,7 @@ var mutasi = {
 		if ( err > 0 ) {
 			bootbox.alert('Harap lengkapi data terlebih dahulu.');
 		} else {
-			bootbox.confirm('Apakah anda yakin ingin menyimpan data ?', function(result) {
+			bootbox.confirm('Apakah anda yakin ingin menyimpan data ?'+mutasi.pesanStok(dcontent), function(result) {
 				if ( result ) {
 					var detail = $.map( $(dcontent).find('table tbody tr'), function(_tr) {
                         var _detail = {
@@ -631,7 +643,7 @@ var mutasi = {
         if ( err > 0 ) {
             bootbox.alert('Harap lengkapi data terlebih dahulu.');
         } else {
-            bootbox.confirm('Apakah anda yakin ingin meng-ubah data ?', function(result) {
+            bootbox.confirm('Apakah anda yakin ingin meng-ubah data ?'+mutasi.pesanStok(dcontent), function(result) {
                 if ( result ) {
                     var detail = $.map( $(dcontent).find('table tbody tr'), function(_tr) {
                         var _detail = {
@@ -765,7 +777,76 @@ var mutasi = {
         $(tr).find('.total').text( numeral.formatDec(total) );
 
         mutasi.hitGrandTotal( $(tr) );
+
+        mutasi.cekStok( $(tr), true );
     }, // end - hitTotal
+
+    // Beri peringatan bila jumlah (dalam satuan dasar) melebihi stok di gudang asal
+    cekStok: function (tr, popup) {
+        var dcontent = $('#action');
+
+        var item = $(tr).find('select.item').val();
+        var asal = $(dcontent).find('select.asal').val();
+        var picker = $(dcontent).find('#TglMutasi').data('DateTimePicker');
+        var tgl_mutasi = (!empty(picker) && !empty(picker.date())) ? dateSQL( picker.date() ) : null;
+
+        var option = $(tr).find('select.satuan option:selected');
+        var pengali = parseFloat( $(option).attr('data-pengali') );
+        var satuan = $(option).attr('data-satuan');
+        var jumlah = numeral.unformat( $(tr).find('.jumlah').val() );
+        var butuh = jumlah * pengali;
+
+        // nomor permintaan, supaya jawaban lama tidak menimpa yang terbaru
+        var seq = ( $(tr).data('seq-stok') || 0 ) + 1;
+        $(tr).data('seq-stok', seq);
+
+        $(tr).find('.info-stok').remove();
+        $(tr).removeAttr('data-melebihi');
+        $(tr).find('.jumlah').css('border-color', '');
+
+        if ( empty(item) || empty(asal) || empty(tgl_mutasi) || !(pengali > 0) || !(jumlah > 0) ) {
+            return;
+        }
+
+        $.ajax({
+            url: 'transaksi/Mutasi/getStok',
+            data: {
+                'asal': asal,
+                'item': item,
+                'tgl_mutasi': tgl_mutasi
+            },
+            type: 'GET',
+            dataType: 'JSON',
+            success: function(data) {
+                if ( $(tr).data('seq-stok') != seq || data.status != 1 ) {
+                    return;
+                }
+
+                var stok = parseFloat( data.content.stok );
+                if ( butuh > stok + 0.0001 ) {
+                    var stok_satuan = numeral.formatDec( stok / pengali );
+                    var nama_item = $.trim( $(tr).find('select.item option:selected').text() );
+
+                    $(tr).attr('data-melebihi', 1);
+                    $(tr).find('.jumlah').css('border-color', '#a94442');
+                    $(tr).find('.jumlah').closest('td').append('<small class="text-danger info-stok">Melebihi stok. Tersedia '+stok_satuan+' '+satuan+'</small>');
+
+                    var key = [item, asal, tgl_mutasi, butuh].join('|');
+                    if ( popup && $(tr).data('key-peringatan') != key ) {
+                        $(tr).data('key-peringatan', key);
+                        bootbox.alert('Jumlah <b>'+nama_item+'</b> melebihi stok di gudang asal.<br>Stok tersedia : <b>'+stok_satuan+' '+satuan+'</b><br>Jumlah mutasi : <b>'+numeral.formatDec(jumlah)+' '+satuan+'</b>');
+                    }
+                }
+            }
+        });
+    }, // end - cekStok
+
+    // Catatan tambahan di konfirmasi simpan bila masih ada item yang melebihi stok
+    pesanStok: function (dcontent) {
+        var jml = $(dcontent).find('table tbody tr[data-melebihi=1]').length;
+
+        return jml > 0 ? '<br><br><b class="text-danger">Perhatian: '+jml+' item jumlahnya melebihi stok.</b>' : '';
+    }, // end - pesanStok
 
     hitGrandTotal: function (tr) {
         var tbody = $(tr).closest('tbody');
