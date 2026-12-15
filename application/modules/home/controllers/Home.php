@@ -28,153 +28,83 @@ class Home extends Public_Controller
 
 	public function getDataPenjualan()
 	{
-		$today = date('Y-m-d');
+		$today     = date('Y-m-d');
+		$tomorrow  = date('Y-m-d', strtotime('+1 day'));
 		$prev_date = prev_date($today, 13);
-		
-		$m_branch = new \Model\Storage\Branch_model();
-		$d_branch = $m_branch->get();
 
-		$_list_outlet = null;
-		$idx = 0;
-		foreach ($d_branch as $k_branch => $v_branch) {
-			$_list_outlet[ $v_branch['nama'] ]['nama'] = $v_branch['nama'];
-			if ( $idx == 0 ) {
-				$_list_outlet[ $v_branch['nama'] ]['warna']['r'] = 255;
-				$_list_outlet[ $v_branch['nama'] ]['warna']['g'] = 0;
-				$_list_outlet[ $v_branch['nama'] ]['warna']['b'] = 0;
-			} else {
-				$_list_outlet[ $v_branch['nama'] ]['warna']['r'] = 0;
-				$_list_outlet[ $v_branch['nama'] ]['warna']['g'] = 0;
-				$_list_outlet[ $v_branch['nama'] ]['warna']['b'] = 255;
-			}
-
-			$idx++;
+		// Kerangka 14 hari agar setiap branch punya array total yang aligned
+		$date_range = [];
+		for ($i = 13; $i >= 0; $i--) {
+			$date_range[] = date('Y-m-d', strtotime("-{$i} days"));
 		}
 
-		$start_date = $prev_date.' 00:00:00.001';
-		$end_date = $today.' 23:59:59.999';
+		// Warna untuk tiap outlet (bisa ditambah jika lebih dari 4 branch)
+		$warna_list = [
+			['r' => 255, 'g' => 0,   'b' => 0  ],
+			['r' => 0,   'g' => 0,   'b' => 255 ],
+			['r' => 0,   'g' => 180, 'b' => 0  ],
+			['r' => 255, 'g' => 140, 'b' => 0  ],
+		];
 
+		$m_branch = new \Model\Storage\Branch_model();
+		$d_branch = $m_branch->orderBy('nama', 'asc')->get()->toArray();
+
+		$_list_outlet = [];
+		foreach ($d_branch as $idx => $v_branch) {
+			$_list_outlet[ $v_branch['kode_branch'] ] = [
+				'nama'       => $v_branch['nama'],
+				'warna'      => $warna_list[ $idx % count($warna_list) ],
+				'list_total' => [],
+			];
+		}
+
+		// Query 1x untuk semua branch — JOIN dihapus karena nama sudah ada dari query branch
 		$m_conf = new \Model\Storage\Conf();
 		$sql = "
-			select 
-				convert(varchar(10), j.tgl_trans, 120) as tgl_trans, 
-				j.branch, 
-				b.nama as nama_branch,
-				sum(j.grand_total) as total 
-			from jual j
-			left join
-				branch b
-				on
-					j.branch = b.kode_branch
-			where
-				j.mstatus = 1 and
-				j.tgl_trans between '".$start_date."' and '".$end_date."'
-			group by
+			SELECT
+				CAST(j.tgl_trans AS DATE) AS tgl_trans,
 				j.branch,
-				b.nama,
-				convert(varchar(10), j.tgl_trans, 120)
+				SUM(j.grand_total) AS total
+			FROM jual j
+			WHERE j.mstatus = 1
+			  AND j.tgl_trans >= '{$prev_date} 00:00:00'
+			  AND j.tgl_trans <  '{$tomorrow} 00:00:00'
+			GROUP BY CAST(j.tgl_trans AS DATE), j.branch
+			ORDER BY CAST(j.tgl_trans AS DATE), j.branch
 		";
-		$d_conf = $m_conf->hydrateRaw( $sql );
+		$d_jual = $m_conf->hydrateRaw($sql);
 
-		$list_total = [];
-		$_list_hari = null;
-		if ( $d_conf->count() > 0 ) {
-			$d_conf = $d_conf->toArray();
-
-			$idx_branch = 0;
-			foreach ($d_conf as $key => $value) {
-				$_list_hari[strtoupper(tglIndonesia($value['tgl_trans'], '-', ' '))] = substr(strtoupper(tglIndonesia($value['tgl_trans'], '-', ' ')), 0, 6);
-
-				$_list_outlet[ $value['nama_branch'] ]['list_total'][] = $value['total'];
+		// Index hasil query: [kode_branch][tgl] = total
+		$total_map = [];
+		if ($d_jual->count() > 0) {
+			foreach ($d_jual->toArray() as $row) {
+				$tgl = substr($row['tgl_trans'], 0, 10);
+				$total_map[ $row['branch'] ][ $tgl ] = (float) $row['total'];
 			}
 		}
 
-		// cetak_r($_list_hari);
-		// cetak_r($_list_outlet, 1);
-
-		// $m_branch = new \Model\Storage\Branch_model();
-		// $d_branch = $m_branch->get();
-
-		// $_list_hari = null;
-		// $_list_outlet = null;
-		// if ( $d_branch->count() > 0 ) {
-		// 	$d_branch = $d_branch->toArray();
-
-		// 	$idx = 0;
-		// 	foreach ($d_branch as $k_branch => $v_branch) {
-		// 		$prev_date = prev_date($today, 13);
-
-		// 		$list_total = [];
-
-		// 		$_list_outlet[ $v_branch['nama'] ]['nama'] = $v_branch['nama'];
-		// 		if ( $idx == 0 ) {
-		// 			$_list_outlet[ $v_branch['nama'] ]['warna']['r'] = 255;
-		// 			$_list_outlet[ $v_branch['nama'] ]['warna']['g'] = 0;
-		// 			$_list_outlet[ $v_branch['nama'] ]['warna']['b'] = 0;
-		// 		} else {
-		// 			$_list_outlet[ $v_branch['nama'] ]['warna']['r'] = 0;
-		// 			$_list_outlet[ $v_branch['nama'] ]['warna']['g'] = 0;
-		// 			$_list_outlet[ $v_branch['nama'] ]['warna']['b'] = 255;
-		// 		}
-
-		// 		$idx++;
-
-		// 		for ($i=0; $i < 14; $i++) {
-		// 			$_list_hari[strtoupper(tglIndonesia($prev_date, '-', ' '))] = substr(strtoupper(tglIndonesia($prev_date, '-', ' ')), 0, 6);
-
-		// 			$start_date = $prev_date.' 00:00:00';
-		// 			$end_date = $prev_date.' 23:59:29';
-
-		// 			$sql = "
-		// 				select sum(j.grand_total) as total from jual j
-		// 				where
-		// 					j.mstatus = 1 and
-		// 					j.tgl_trans between '".$start_date."' and '".$end_date."' and
-		// 					j.branch = '".$v_branch['kode_branch']."'
-		// 				group by
-		// 					j.branch
-		// 			";
-
-		// 			$m_jual = new \Model\Storage\Jual_model();
-		// 			$d_jual = $m_jual->hydrateRaw($sql);
-
-		// 			if ( $d_jual->count() > 0 ) {
-		// 				$d_jual = $d_jual->toArray();
-
-		// 				foreach ($d_jual as $k_jual => $v_jual) {
-		// 					$list_total[] = $v_jual['total'];
-		// 				}
-		// 			} else {
-		// 				$list_total[] = 0;
-		// 			}
-
-		// 			$_list_outlet[ $v_branch['nama'] ]['list_total'] = $list_total;
-
-		// 			$prev_date = next_date( $prev_date );
-		// 		}
-		// 	}
-		// }
-
-		if ( !empty($_list_hari) && !empty($_list_outlet) ) {
-			$list_hari = null;
-			foreach ($_list_hari as $k_lh => $v_lh) {
-				$list_hari[] = $v_lh;
-			}
-
-			$list_outlet = null;
-			foreach ($_list_outlet as $k_lo => $v_lo) {
-				$list_outlet[] = $v_lo;
-			}
-
-			$this->result['status'] = 1;
-			$this->result['content'] = array(
-				'list_hari' => $list_hari,
-				'list_outlet' => $list_outlet
-			);
-		} else {
-			$this->result['status'] = 0;
+		// Label sumbu X chart
+		$list_hari = [];
+		foreach ($date_range as $tgl) {
+			$list_hari[] = substr(strtoupper(tglIndonesia($tgl, '-', ' ')), 0, 6);
 		}
 
-		display_json( $this->result );
+		// Isi list_total tiap branch — 0 untuk hari yang tidak ada penjualan
+		foreach ($_list_outlet as $kode_branch => &$outlet) {
+			$totals = [];
+			foreach ($date_range as $tgl) {
+				$totals[] = isset($total_map[$kode_branch][$tgl]) ? $total_map[$kode_branch][$tgl] : 0;
+			}
+			$outlet['list_total'] = $totals;
+		}
+		unset($outlet);
+
+		$this->result['status']  = 1;
+		$this->result['content'] = [
+			'list_hari'   => $list_hari,
+			'list_outlet' => array_values($_list_outlet),
+		];
+
+		display_json($this->result);
 	}
 }
