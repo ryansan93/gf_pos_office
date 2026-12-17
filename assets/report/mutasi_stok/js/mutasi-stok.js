@@ -81,6 +81,37 @@ var ms = {
 		}
 	}, // end - getLists
 
+	detailMenu: function(elm) {
+		var params = {
+			'kode_trans': $(elm).attr('data-kode'),
+			'item_kode': $(elm).attr('data-item'),
+			'jumlah': $(elm).attr('data-jumlah')
+		};
+
+		$.ajax({
+            url: 'report/MutasiStok/detailMenu',
+            data: {
+                'params': params
+            },
+            type: 'POST',
+            dataType: 'JSON',
+            beforeSend: function() { showLoading(); },
+            success: function(data) {
+                hideLoading();
+                if ( data.status == 1 ) {
+                	bootbox.dialog({
+                		title: 'Menu yang memotong - ' + params.kode_trans,
+                		message: data.content.html,
+                		size: 'large',
+                		buttons: { tutup: { label: 'Tutup', className: 'btn-default' } }
+                	});
+                } else {
+                    bootbox.alert(data.message);
+                }
+            }
+        });
+	}, // end - detailMenu
+
 	// export_excel : function () {
 	// 	var _data = '<table border="1">'+$('table.tbl_report').html()+'</table>';
 

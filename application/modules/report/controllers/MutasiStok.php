@@ -115,6 +115,169 @@ class MutasiStok extends Public_Controller {
         display_json( $this->result );
     }
 
+    /**
+     * Menu pada satu faktur / waste menu yang memotong stok sebuah item
+     */
+    public function detailMenu()
+    {
+        $params = $this->input->post('params');
+
+        try {
+            $kode_trans = isset($params['kode_trans']) ? trim($params['kode_trans']) : '';
+            $item_kode = isset($params['item_kode']) ? trim($params['item_kode']) : '';
+
+            if ( !preg_match('/^(FAK-)?[0-9]+$/', $kode_trans) || !preg_match('/^[A-Za-z0-9*]+$/', $item_kode) ) {
+                throw new Exception('Data transaksi tidak dikenali.');
+            }
+
+            $content = $this->getMenuPemotong($kode_trans, $item_kode);
+            $content['kode_trans'] = $kode_trans;
+            $content['item_kode'] = $item_kode;
+            $content['terpotong'] = isset($params['jumlah']) ? (float) $params['jumlah'] : 0;
+
+            $this->result['status'] = 1;
+            $this->result['content'] = array(
+                'html' => $this->load->view($this->pathView . 'detail_menu', $content, TRUE)
+            );
+        } catch (Exception $e) {
+            $this->result['message'] = $e->getMessage();
+        }
+
+        display_json( $this->result );
+    }
+
+    private function queryData($sql)
+    {
+        $m_conf = new \Model\Storage\Conf();
+        $d_conf = $m_conf->hydrateRaw( $sql );
+
+        return ( $d_conf->count() > 0 ) ? $d_conf->toArray() : array();
+    }
+
+    private function getMenuPemotong($kode_trans, $item_kode)
+    {
+        $waste = ctype_digit($kode_trans);
+
+        /* menu yang dicatat saat closing order, ambil closing order yang paling akhir saja */
+        $d_menu = $this->queryData("
+            select
+                com.menu_kode,
+                com.bom_id,
+                sum(com.jumlah) as jumlah,
+                convert(varchar(10), co.tanggal, 120) as tanggal
+            from closing_order_menu com
+            inner join
+                closing_order co
+                on
+                    co.kode = com.closing_order_kode
+            where
+                com.kode_trans = '".$kode_trans."' and
+                com.tbl_name = '".($waste ? 'waste_menu' : 'jual')."' and
+                com.closing_order_kode = (
+                    select max(closing_order_kode) from closing_order_menu
+                    where kode_trans = '".$kode_trans."' and tbl_name = '".($waste ? 'waste_menu' : 'jual')."'
+                )
+            group by
+                com.menu_kode,
+                com.bom_id,
+                co.tanggal
+        ");
+
+        /* belum masuk closing order, ambil langsung dari faktur / waste menu */
+        if ( empty($d_menu) ) {
+            if ( $waste ) {
+                $d_menu = $this->queryData("
+                    select wmi.menu_kode, 0 as bom_id, sum(wmi.jumlah) as jumlah, convert(varchar(10), wm.tanggal, 120) as tanggal
+                    from waste_menu_item wmi
+                    inner join waste_menu wm on wm.id = wmi.id_header
+                    where wmi.id_header = ".$kode_trans."
+                    group by wmi.menu_kode, wm.tanggal
+                ");
+            } else {
+                $d_menu = $this->queryData("
+                    select ji.menu_kode, 0 as bom_id, sum(ji.jumlah) as jumlah, convert(varchar(10), j.tgl_trans, 120) as tanggal
+                    from jual_item ji
+                    inner join jual j on j.kode_faktur = ji.faktur_kode
+                    where ji.faktur_kode = '".$kode_trans."'
+                    group by ji.menu_kode, j.tgl_trans
+                ");
+            }
+        }
+
+        $item = $this->queryData("
+            select top 1 i.nama, isatuan.satuan
+            from item i
+            left join item_satuan isatuan on isatuan.item_kode = i.kode and isatuan.pengali = 1
+            where i.kode = '".$item_kode."'
+            order by isatuan.id desc
+        ");
+
+        $menu_pakai = array();
+        $menu_lain = array();
+        foreach ($d_menu as $v_menu) {
+            $bom_id = (int) $v_menu['bom_id'];
+            if ( $bom_id <= 0 ) {
+                $d_bom = $this->queryData("
+                    select top 1 id from bom
+                    where menu_kode = '".$v_menu['menu_kode']."' and tgl_berlaku <= '".substr($v_menu['tanggal'], 0, 10)."'
+                    order by tgl_berlaku desc, id desc
+                ");
+                $bom_id = !empty($d_bom) ? (int) $d_bom[0]['id'] : 0;
+            }
+
+            $nama = $this->queryData("select top 1 nama from menu where kode_menu = '".$v_menu['menu_kode']."' order by id desc");
+            $per_porsi = $this->pakaiPerPorsi($bom_id, $item_kode);
+
+            $row = array(
+                'kode' => $v_menu['menu_kode'],
+                'nama' => !empty($nama) ? $nama[0]['nama'] : $v_menu['menu_kode'],
+                'jumlah' => (float) $v_menu['jumlah'],
+                'per_porsi' => $per_porsi,
+                'total' => $per_porsi * $v_menu['jumlah']
+            );
+
+            if ( $per_porsi > 0 ) {
+                $menu_pakai[] = $row;
+            } else {
+                $menu_lain[] = $row;
+            }
+        }
+
+        return array(
+            'item_nama' => !empty($item) ? $item[0]['nama'] : $item_kode,
+            'satuan' => !empty($item) ? $item[0]['satuan'] : '',
+            'menu_pakai' => $menu_pakai,
+            'menu_lain' => $menu_lain
+        );
+    }
+
+    /* jumlah item (satuan terkecil) untuk satu porsi, termasuk resep di dalam resep */
+    private function pakaiPerPorsi($bom_id, $item_kode, $level = 0)
+    {
+        if ( $bom_id <= 0 || $level > 5 ) {
+            return 0;
+        }
+
+        $d_det = $this->queryData("
+            select bd.item_kode, bd.jumlah, bd.pengali, bd.jenis, b.jml_porsi
+            from bom_det bd
+            inner join bom b on b.id = bd.id_header
+            where bd.id_header = ".$bom_id."
+        ");
+
+        $total = 0;
+        foreach ($d_det as $v_det) {
+            if ( $v_det['jenis'] == 'bom' ) {
+                $total += $this->pakaiPerPorsi((int) $v_det['item_kode'], $item_kode, $level + 1);
+            } else if ( trim($v_det['item_kode']) == $item_kode ) {
+                $porsi = ($v_det['jml_porsi'] > 0) ? $v_det['jml_porsi'] : 1;
+                $total += ($v_det['jumlah'] * $v_det['pengali']) / $porsi;
+            }
+        }
+
+        return $total;
+    }
+
     public function mappingDataReport($_data, $_item, $_gudang, $start_date, $end_date)
     {
         $sql_item = null;

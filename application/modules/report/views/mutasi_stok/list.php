@@ -58,7 +58,13 @@
 								<td class="text-center" rowspan="<?php echo $rowspan_tanggal; ?>"><?php echo strtoupper(tglIndonesia($v_keluar['tgl_trans'], '-', ' ')); ?></td>
 								<?php $idx_tgl++; ?>
 							<?php endif ?>
-							<td><?php echo $v_keluar['kode']; ?></td>
+							<td>
+								<?php if ( preg_match('/^(FAK-)?[0-9]+$/', $v_keluar['kode']) ): ?>
+									<a href="javascript:void(0)" title="Lihat menu yang memotong barang ini" data-kode="<?php echo $v_keluar['kode']; ?>" data-item="<?php echo $v_item['kode']; ?>" data-jumlah="<?php echo $v_keluar['keluar']; ?>" onclick="ms.detailMenu(this)"><?php echo $v_keluar['kode']; ?></a>
+								<?php else: ?>
+									<?php echo $v_keluar['kode']; ?>
+								<?php endif ?>
+							</td>
 							<td class="text-right"><?php echo angkaDecimal(0); ?></td>
 							<td class="text-right"><?php echo angkaDecimal($v_keluar['keluar']); ?></td>
 							<td class="text-center"><?php echo $v_item['satuan']; ?></td>
