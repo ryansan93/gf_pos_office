@@ -333,7 +333,7 @@ class MutasiStok extends Public_Controller {
                                 '".$start_date."' as tanggal,
                                 'Saldo Awal' as kode_trans,
                                 s.item_kode,
-                                min(s.sisa_stok) as sisa_stok
+                                sum(s.sisa_stok) as sisa_stok
                             from stok_tanggal st
                             left join
                                 stok s
@@ -348,6 +348,7 @@ class MutasiStok extends Public_Controller {
                             group by
                                 st.gudang_kode,
                                 s.tanggal,
+                                s.kode_trans,
                                 s.item_kode
                         ) d_masuk
                         group by
