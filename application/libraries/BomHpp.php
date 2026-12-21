@@ -16,12 +16,25 @@
 class BomHpp
 {
     private $harga = null;
+    private $tanggal = null;
     private $item = array();
     private $dasar = array();
     private $master = array();
     private $resep = array();
     private $isi = array();
     private $memo = array();
+
+    /**
+     * Pakai harga terakhir sampai tanggal tertentu (yyyy-mm-dd). Bila barang belum punya
+     * harga sebelum tanggal itu, dipakai harga pertama sesudahnya. null = harga terbaru.
+     */
+    public function setTanggal($tanggal)
+    {
+        $this->tanggal = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $tanggal) ? $tanggal : null;
+        $this->harga = null;
+        $this->memo = array();
+        $this->item = $this->dasar = $this->master = $this->resep = $this->isi = array();
+    }
 
     /**
      * @return array harga per satuan baris (null bila tidak ada harga), dan apakah
@@ -137,13 +150,20 @@ class BomHpp
         }
 
         $this->harga = array();
+
+        $urut = "x.prioritas, x.tgl desc, x.kode desc";
+        if ( $this->tanggal ) {
+            $sebelum = "case when x.tgl < dateadd(day, 1, '".$this->tanggal."')";
+            $urut = $sebelum." then 0 else 1 end, x.prioritas, ".$sebelum." then x.tgl end desc, x.tgl, x.kode desc";
+        }
+
         foreach ($this->query("
             select item_kode, harga from
             (
                 select
                     x.item_kode,
                     x.harga,
-                    row_number() over (partition by x.item_kode order by x.prioritas, x.tgl desc, x.kode desc) as urut
+                    row_number() over (partition by x.item_kode order by ".$urut.") as urut
                 from
                 (
                     select rtrim(d.item_kode) as item_kode, d.harga / d.pengali as harga, h.tgl_terima as tgl, 1 as prioritas, h.kode_terima as kode
