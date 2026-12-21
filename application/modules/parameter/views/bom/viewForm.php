@@ -83,6 +83,8 @@
 					<th class="col-xs-2">Item</th>
 					<th class="col-xs-1">Satuan</th>
 					<th class="col-xs-1">Jumlah</th>
+					<th class="col-xs-1" title="Harga terakhir per satuan">Harga</th>
+					<th class="col-xs-1">HPP</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -93,15 +95,32 @@
 							<td><?php echo strtoupper($v_det['nama']); ?></td>
 							<td class="text-center"><?php echo $v_det['satuan']; ?></td>
 							<td class="text-right"><?php echo angkaDecimal($v_det['jumlah']); ?></td>
+							<td class="text-right"><?php echo ($v_det['harga'] === null) ? '-' : angkaDecimal($v_det['harga']); ?></td>
+							<td class="text-right"><?php echo ($v_det['hpp'] === null) ? '-' : angkaDecimal($v_det['hpp']).($v_det['kurang'] ? ' *' : ''); ?></td>
 						</tr>
 					<?php endforeach ?>
 				<?php } else { ?>
 					<tr class="search v-center data">
-						<td colspan="4">Data tidak ditemukan.</td>
+						<td colspan="6">Data tidak ditemukan.</td>
 					</tr>
 				<?php } ?>
 			</tbody>
+			<?php if ( !empty($data['detail']) ): ?>
+				<tfoot>
+					<tr>
+						<th colspan="5" class="text-right">Total HPP</th>
+						<th class="text-right"><?php echo angkaDecimal($data['total_hpp']); ?></th>
+					</tr>
+					<tr>
+						<th colspan="5" class="text-right">HPP per Porsi</th>
+						<th class="text-right"><?php echo angkaDecimal($data['total_hpp'] / ($data['jml_porsi'] > 0 ? $data['jml_porsi'] : 1)); ?></th>
+					</tr>
+				</tfoot>
+			<?php endif ?>
 		</table>
+		<?php if ( !empty($data['tanpa_harga']) ): ?>
+			<div style="margin-top: 5px;">* <?php echo $data['tanpa_harga']; ?> bahan belum punya harga atau konversi satuan yang lengkap, total HPP lebih kecil dari seharusnya.</div>
+		<?php endif ?>
 	</small>
 </div>
 
@@ -116,8 +135,11 @@
 	</div>
 </div>
 
-<div class="col-xs-12 no-padding">
-	<div class="col-xs-12 no-padding">
+<div class="col-xs-12 no-padding" style="margin-bottom: 10px;">
+	<div class="col-xs-6 no-padding" style="padding-right: 5px;">
 		<button type="button" class="col-xs-12 btn btn-primary" data-id="<?php echo $data['id']; ?>" onclick="bom.copyForm(this)"><i class="fa fa-files-o"></i> Copy BOM</button>
+	</div>
+	<div class="col-xs-6 no-padding" style="padding-left: 5px;">
+		<button type="button" class="col-xs-12 btn btn-warning" data-id="<?php echo $data['id']; ?>" onclick="bom.cetakPdf(this)"><i class="fa fa-print"></i> Cetak PDF</button>
 	</div>
 </div>

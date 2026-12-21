@@ -57,6 +57,10 @@
 	<button type="button" class="col-xs-12 btn btn-primary pull-right tampilkan_riwayat" onclick="bom.getLists(this)"><i class="fa fa-search"></i> Tampilkan</button>
 </div>
 
+<div class="col-xs-12 no-padding" style="margin-bottom: 5px;">
+	<button type="button" class="col-xs-12 btn btn-warning pull-right" onclick="bom.cetakPdfAll(this)" title="Cetak semua BOM sesuai menu yang dipilih, satu BOM satu halaman"><i class="fa fa-print"></i> Cetak PDF (1 BOM 1 Halaman)</button>
+</div>
+
 <div class="col-xs-12 no-padding"><hr style="margin-top: 10px; margin-bottom: 10px;"></div>
 
 <div class="col-xs-12 search left-inner-addon pull-right no-padding" style="padding-bottom: 10px;">

@@ -489,6 +489,35 @@ var bom = {
         });
     }, // end - delete
 
+    cetakPdf: function(elm) {
+        window.open('parameter/BillOfMaterial/cetakPdf/' + $(elm).attr('data-id'), '_blank');
+    }, // end - cetakPdf
+
+    cetakPdfAll: function() {
+        var menu_kode = $('#riwayat').find('.menu_riwayat').select2('val');
+
+        if ( empty(menu_kode) ) {
+            $('#riwayat').find('.menu_riwayat').parent().addClass('has-error');
+            bootbox.alert('Harap pilih menu terlebih dahulu (atau pilih ALL).');
+        } else {
+            $('#riwayat').find('.menu_riwayat').parent().removeClass('has-error');
+
+            var go = function() {
+                window.open('parameter/BillOfMaterial/cetakPdfAll?' + $.param({ 'menu_kode': menu_kode }), '_blank');
+            };
+
+            if ( $.inArray('all', menu_kode) > -1 ) {
+                bootbox.confirm('Cetak SEMUA BOM, satu BOM satu halaman ? Proses bisa memakan waktu beberapa saat.', function (result) {
+                    if ( result ) {
+                        go();
+                    }
+                });
+            } else {
+                go();
+            }
+        }
+    }, // end - cetakPdfAll
+
     exportExcel: function() {
         window.location = 'parameter/BillOfMaterial/exportExcel';
     }, // end - exportExcel

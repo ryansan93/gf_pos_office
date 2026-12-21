@@ -285,8 +285,8 @@ class BillOfMaterial extends Public_Controller {
         // $m_bom = new \Model\Storage\Bom_model();
         // $d_bom = $m_bom->where('id', $id)->with(['menu', 'detail'])->first()->toArray();
 
-        $data = $this->getData( $id );
-        $content['data'] = $data;
+        $list = $this->getDataCetak( array($id) );
+        $content['data'] = !empty($list) ? $list[0] : null;
 
         $html = $this->load->view($this->pathView . 'viewForm', $content, TRUE);
 
@@ -694,19 +694,20 @@ class BillOfMaterial extends Public_Controller {
                 m.nama as nama_menu,
                 br.nama as nama_branch,
                 bd.item_kode,
-                i.nama as nama_item,
+                isnull(i.nama, case
+                    when isnull(bs.nama, '') <> '' then bs.nama
+                    else (select top 1 mn.nama from menu mn where mn.kode_menu = bs.menu_kode order by mn.id desc)
+                end) as nama_item,
                 bd.satuan,
+                bd.pengali,
                 bd.jumlah,
-                bd.jenis as jenis_item
+                case when bd.id is null then null when i.kode is null and bs.id is not null then 'bom' else 'item' end as jenis_item
             from bom b
             left join menu m on b.menu_kode = m.kode_menu
             left join branch br on m.branch_kode = br.kode_branch
             left join bom_det bd on b.id = bd.id_header
-            left join (
-                select cast(kode as varchar(20)) as kode, nama, 'item' as jenis from item
-                union all
-                select cast(id as varchar(20)) as kode, nama, 'bom' as jenis from bom where additional = 1
-            ) i on bd.item_kode = i.kode and bd.jenis = i.jenis
+            left join item i on rtrim(i.kode) = rtrim(bd.item_kode)
+            left join bom bs on cast(bs.id as varchar(20)) = rtrim(bd.item_kode) and (bs.additional = 1 or bd.jenis = 'bom') and i.kode is null
             order by
                 b.tgl_berlaku desc,
                 b.id,
@@ -715,11 +716,13 @@ class BillOfMaterial extends Public_Controller {
         $d_bom = $m_conf->hydrateRaw( $sql );
 
         $fileName = 'export_bom_'.date('Ymd_His');
-        $arr_header = array('TGL_BERLAKU', 'BRANCH', 'MENU', 'NAMA_BOM', 'ADDITIONAL', 'JML_PORSI', 'KODE_ITEM', 'NAMA_ITEM', 'JENIS_ITEM', 'SATUAN', 'JUMLAH');
+        $arr_header = array('TGL_BERLAKU', 'BRANCH', 'MENU', 'NAMA_BOM', 'ADDITIONAL', 'JML_PORSI', 'KODE_ITEM', 'NAMA_ITEM', 'JENIS_ITEM', 'SATUAN', 'JUMLAH', 'HARGA', 'HPP');
         $arr_column = array();
         if ( $d_bom->count() > 0 ) {
             $d_bom = $d_bom->toArray();
+            $this->load->library('BomHpp');
             foreach ($d_bom as $k => $v) {
+                $hrg = $this->bomhpp->harga( $v['item_kode'], $v['jenis_item'], $v['pengali'], $v['satuan'] );
                 $arr_column[] = array(
                     'TGL_BERLAKU' => array('value' => $v['tgl_berlaku'], 'data_type' => 'date', 'data_format' => 'yyyy-mm-dd'),
                     'BRANCH' => array('value' => !empty($v['nama_branch']) ? $v['nama_branch'] : '-', 'data_type' => 'string'),
@@ -731,7 +734,9 @@ class BillOfMaterial extends Public_Controller {
                     'NAMA_ITEM' => array('value' => !empty($v['nama_item']) ? $v['nama_item'] : '-', 'data_type' => 'string'),
                     'JENIS_ITEM' => array('value' => !empty($v['jenis_item']) ? $v['jenis_item'] : '-', 'data_type' => 'string'),
                     'SATUAN' => array('value' => !empty($v['satuan']) ? $v['satuan'] : '-', 'data_type' => 'string'),
-                    'JUMLAH' => array('value' => !empty($v['jumlah']) ? (float) $v['jumlah'] : 0, 'data_type' => 'decimal2')
+                    'JUMLAH' => array('value' => !empty($v['jumlah']) ? (float) $v['jumlah'] : 0, 'data_type' => 'decimal2'),
+                    'HARGA' => ($hrg['harga'] === null) ? array('value' => '-', 'data_type' => 'string') : array('value' => round($hrg['harga'], 2), 'data_type' => 'decimal2'),
+                    'HPP' => ($hrg['harga'] === null) ? array('value' => '-', 'data_type' => 'string') : array('value' => round($hrg['harga'] * $v['jumlah'], 2), 'data_type' => 'decimal2')
                 );
             }
         }
@@ -740,6 +745,200 @@ class BillOfMaterial extends Public_Controller {
 
         $this->load->helper('download');
         force_download('export_excel/'.$fileName.'.xlsx', NULL);
+    }
+
+    /**
+     * Data BOM untuk cetakan PDF (header + daftar bahan), urutan sesuai $ids
+     */
+    private function getDataCetak( $ids )
+    {
+        $ids = array_values(array_unique(array_map('intval', (array) $ids)));
+        if ( empty($ids) ) {
+            return array();
+        }
+
+        $m_conf = new \Model\Storage\Conf();
+        $sql = "
+            select
+                b.id,
+                b.tgl_berlaku,
+                b.nama as nama_bom,
+                b.additional,
+                b.jml_porsi,
+                m.kode_menu,
+                m.nama as nama_menu,
+                br.nama as nama_branch,
+                bd.id as id_det,
+                bd.item_kode,
+                isnull(i.nama, case
+                    when isnull(bs.nama, '') <> '' then bs.nama
+                    else (select top 1 mn.nama from menu mn where mn.kode_menu = bs.menu_kode order by mn.id desc)
+                end) as nama_item,
+                case when i.kode is null and bs.id is not null then 'bom' else 'item' end as jenis_item,
+                bd.satuan,
+                bd.pengali,
+                bd.jumlah
+            from bom b
+            left join menu m on b.menu_kode = m.kode_menu
+            left join branch br on m.branch_kode = br.kode_branch
+            left join bom_det bd on b.id = bd.id_header
+            left join item i on rtrim(i.kode) = rtrim(bd.item_kode)
+            left join bom bs on cast(bs.id as varchar(20)) = rtrim(bd.item_kode) and (bs.additional = 1 or bd.jenis = 'bom') and i.kode is null
+            where
+                b.id in (".implode(', ', $ids).")
+            order by
+                b.id,
+                bd.id
+        ";
+        $d_bom = $m_conf->hydrateRaw( $sql );
+
+        $this->load->library('BomHpp');
+
+        $data = array();
+        if ( $d_bom->count() > 0 ) {
+            foreach ($d_bom->toArray() as $v) {
+                $id = $v['id'];
+
+                if ( !isset($data[ $id ]) ) {
+                    $data[ $id ] = array(
+                        'id' => $id,
+                        'tgl_berlaku' => $v['tgl_berlaku'],
+                        'nama_bom' => $v['nama_bom'],
+                        'nama_menu' => $v['nama_menu'],
+                        'kode_menu' => $v['kode_menu'],
+                        'nama_branch' => $v['nama_branch'],
+                        'additional' => $v['additional'],
+                        'jml_porsi' => $v['jml_porsi'],
+                        'satuan' => array(),
+                        'detail' => array(),
+                        'total_hpp' => 0,
+                        'tanpa_harga' => 0
+                    );
+                }
+
+                if ( !empty($v['id_det']) && $v['jumlah'] > 0 ) {
+                    $hrg = $this->bomhpp->harga( $v['item_kode'], $v['jenis_item'], $v['pengali'], $v['satuan'] );
+                    $hpp = ($hrg['harga'] === null) ? null : $hrg['harga'] * $v['jumlah'];
+                    $data[ $id ]['total_hpp'] += (float) $hpp;
+                    $data[ $id ]['tanpa_harga'] += $hrg['kurang'] ? 1 : 0;
+
+                    $data[ $id ]['detail'][] = array(
+                        'item_kode' => trim($v['item_kode']),
+                        'nama' => !empty($v['nama_item']) ? $v['nama_item'] : '(item tidak ditemukan)',
+                        'jenis' => $v['jenis_item'],
+                        'satuan' => $v['satuan'],
+                        'jumlah' => $v['jumlah'],
+                        'harga' => $hrg['harga'],
+                        'hpp' => $hpp,
+                        'kurang' => $hrg['kurang']
+                    );
+                }
+            }
+
+            $m_conf = new \Model\Storage\Conf();
+            $d_satuan = $m_conf->hydrateRaw( "select id_header, satuan, pengali from bom_satuan where id_header in (".implode(', ', $ids).")" );
+            if ( $d_satuan->count() > 0 ) {
+                foreach ($d_satuan->toArray() as $v) {
+                    if ( isset($data[ $v['id_header'] ]) ) {
+                        $data[ $v['id_header'] ]['satuan'][] = array('satuan' => $v['satuan'], 'pengali' => $v['pengali']);
+                    }
+                }
+            }
+        }
+
+        /* urutkan sesuai $ids */
+        $result = array();
+        foreach ($ids as $id) {
+            if ( isset($data[ $id ]) ) {
+                $result[] = $data[ $id ];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Cetak BOM (satu BOM) dalam bentuk PDF
+     */
+    public function cetakPdf( $id = null )
+    {
+        if ( $this->hakAkses['a_view'] != 1 ) {
+            showErrorAkses();
+            return;
+        }
+
+        $list = ctype_digit((string) $id) ? $this->getDataCetak( array($id) ) : array();
+        if ( empty($list) ) {
+            show_404();
+            return;
+        }
+
+        $data = $list[0];
+        $nama = !empty($data['nama_menu']) ? $data['nama_menu'] : $data['nama_bom'];
+        $nama = trim(preg_replace('/[^A-Za-z0-9 _-]+/', '', $nama));
+
+        $this->renderCetakPdf( $list, 'BOM '.$nama.' '.substr($data['tgl_berlaku'], 0, 10) );
+    }
+
+    /**
+     * Cetak semua BOM (sesuai filter menu di riwayat), satu BOM satu halaman
+     */
+    public function cetakPdfAll()
+    {
+        if ( $this->hakAkses['a_view'] != 1 ) {
+            showErrorAkses();
+            return;
+        }
+
+        $menu_kode = (array) $this->input->get('menu_kode');
+        $menu_kode = array_values(array_filter(array_map('trim', $menu_kode), 'strlen'));
+        if ( empty($menu_kode) ) {
+            show_404();
+            return;
+        }
+
+        $kondisi = '';
+        if ( !in_array('all', $menu_kode) ) {
+            $kondisi = "where b.menu_kode in ('".implode("', '", str_replace("'", "''", $menu_kode))."')";
+        }
+
+        /* urutan sama dengan daftar riwayat */
+        $m_conf = new \Model\Storage\Conf();
+        $d_id = $m_conf->hydrateRaw( "
+            select b.id from bom b
+            left join menu m on b.menu_kode = m.kode_menu
+            ".$kondisi."
+            order by b.tgl_berlaku desc, m.nama asc, b.id
+        " );
+
+        $ids = array();
+        if ( $d_id->count() > 0 ) {
+            foreach ($d_id->toArray() as $v) {
+                $ids[] = $v['id'];
+            }
+        }
+
+        if ( empty($ids) ) {
+            show_404();
+            return;
+        }
+
+        $this->renderCetakPdf( $this->getDataCetak( $ids ), 'BOM SEMUA '.date('Ymd') );
+    }
+
+    private function renderCetakPdf( $list, $filename )
+    {
+        $this->load->library('BomPdf');
+
+        $pdf = $this->bompdf->render( $list, $this->userdata['detail_user']['nama_detuser'] );
+
+        if ( ob_get_length() ) {
+            @ob_end_clean();
+        }
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: inline; filename="'.$filename.'.pdf"');
+        header('Content-Length: '.strlen($pdf));
+        echo $pdf;
     }
 
     public function downloadTemplate() {
