@@ -186,7 +186,7 @@
 					</tr>
 				<?php endforeach ?>
 				<tr class="total">
-					<td align="right" colspan="5"><b>TOTAL PER SHIFT - <?php echo strtoupper($v_shift['nama']); ?></b></td>
+					<td align="right" colspan="5"><b>TOTAL PER SHIFT - <?php echo strtoupper($v_shift['nama']); ?><?php if ( isset($data['jumlah_orang'][ $v_shift['id'] ]) ): ?> | <?php echo $data['jumlah_orang'][ $v_shift['id'] ]; ?><?php endif ?></b></td>
 					<td class="number_format" align="right"><b><?php echo ($jumlah_shift); ?></b></td>
 					<td align="right"></td>
 					<td class="decimal_number_format" align="right"><b><?php echo ($total_shift); ?></b></td>

@@ -92,7 +92,7 @@
 			</tr>
 		<?php endforeach ?>
 		<tr class="total">
-			<td class="text-right" colspan="3"><b>TOTAL PER SHIFT - <?php echo strtoupper(tglIndonesia($v_shift['nama'], '-', ' ')); ?></b></td>
+			<td class="text-right" colspan="3"><b>TOTAL PER SHIFT - <?php echo strtoupper(tglIndonesia($v_shift['nama'], '-', ' ')); ?><?php if ( isset($jumlah_orang[ $v_shift['id'] ]) ): ?><br><i class="fa fa-users"></i> <?php echo $jumlah_orang[ $v_shift['id'] ]; ?><?php endif ?></b></td>
 			<td class="text-right"><b><?php echo angkaRibuan($jumlah_shift); ?></b></td>
 			<td class="text-right"></td>
 			<td class="text-right"><b><?php echo angkaDecimal($total_shift); ?></b></td>

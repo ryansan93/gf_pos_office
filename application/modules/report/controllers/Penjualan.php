@@ -184,10 +184,14 @@ class Penjualan extends Public_Controller {
             $mappingDataReportHarianProduk = $mapping['report_harian_produk'];
             $mappingDataReportDetailPembayaran = $this->mappingDataReportDetailPembayaran( $start_date, $end_date, $branch, $shift );
 
+            $jumlah_orang = $this->getJumlahOrangPerShift( $start_date, $end_date, $branch, $shift );
+
             $content_report_harian['data'] = $mappingDataReportHarian;
+            $content_report_harian['jumlah_orang'] = $jumlah_orang;
             $html_report_harian = $this->load->view($this->pathView . 'list_report_harian', $content_report_harian, TRUE);
 
             $content_report_harian_produk['data'] = $mappingDataReportHarianProduk;
+            $content_report_harian_produk['jumlah_orang'] = $jumlah_orang;
             $html_report_harian_produk = $this->load->view($this->pathView . 'list_report_harian_produk', $content_report_harian_produk, TRUE);
 
             $content_report_detail_pembayaran['data'] = $mappingDataReportDetailPembayaran;
@@ -646,6 +650,81 @@ class Penjualan extends Public_Controller {
         return $data;
     }
 
+    /**
+     * Jumlah orang (tamu) yang datang per shift, sebagai teks untuk baris shift.
+     *
+     * Pesanan yang diambil sama dengan faktur di laporan (termasuk gabung bill).
+     * Tiap pesanan dihitung sekali walau fakturnya dipecah (split bill), dan masuk
+     * ke shift saat pesanan dibuat (jam orangnya datang).
+     */
+    public function getJumlahOrangPerShift($start_date, $end_date, $branch, $shift)
+    {
+        $sql = "
+            select
+                data.id_shift,
+                sum(isnull(data.jumlah_orang, 0)) as jumlah_orang,
+                sum(case when data.jumlah_orang is null then 1 else 0 end) as tanpa_data
+            from
+            (
+                select distinct
+                    p.kode_pesanan,
+                    p.jumlah_orang,
+                    sh.id as id_shift
+                from
+                (
+                    select j.branch as kode_branch, j.tgl_trans, j.kode_faktur from jual j where j.mstatus = 1
+
+                    union all
+
+                    select j.branch as kode_branch, j.tgl_trans, jg.faktur_kode_gabungan as kode_faktur from jual_gabungan jg
+                    inner join
+                        jual j
+                        on
+                            jg.faktur_kode = j.kode_faktur
+                    where
+                        j.mstatus = 1
+                ) jl
+                inner join
+                    jual j
+                    on
+                        jl.kode_faktur = j.kode_faktur
+                inner join
+                    pesanan p
+                    on
+                        p.kode_pesanan = j.pesanan_kode
+                inner join
+                    shift sh
+                    on
+                        sh.start_time <= SUBSTRING(CONVERT(varchar(max), p.tgl_pesan, 120), 12, 5) and sh.end_time >= SUBSTRING(CONVERT(varchar(max), p.tgl_pesan, 120), 12, 5)
+                where
+                    jl.tgl_trans between '".$start_date."' and '".$end_date."' and
+                    jl.kode_branch = '".$branch."' and
+                    p.mstatus = 1 and
+                    sh.id in ('".implode("', '", $shift)."')
+            ) data
+            group by
+                data.id_shift
+        ";
+
+        $m_conf = new \Model\Storage\Conf();
+        $d_orang = $m_conf->hydrateRaw( $sql );
+
+        $data = array();
+        if ( $d_orang->count() > 0 ) {
+            foreach ($d_orang->toArray() as $v_data) {
+                $teks = 'JUMLAH ORANG : '.angkaRibuan($v_data['jumlah_orang']);
+                // pesanan sebelum fitur ini ada belum punya jumlah orang
+                if ( $v_data['tanpa_data'] > 0 ) {
+                    $teks .= ' ('.angkaRibuan($v_data['tanpa_data']).' PESANAN BELUM ADA DATANYA)';
+                }
+
+                $data[ $v_data['id_shift'] ] = $teks;
+            }
+        }
+
+        return $data;
+    }
+
     public function excryptParamsExportExcel()
     {
         $params = $this->input->post('params');
@@ -789,6 +868,7 @@ class Penjualan extends Public_Controller {
             'start_date' => $start_date,
             'end_date' => $end_date,
             'pembayaran' => $data_pembayaran,
+            'jumlah_orang' => $this->getJumlahOrangPerShift( $start_date, $end_date, $branch, $shift ),
             'detail' => $detail
         );
 
