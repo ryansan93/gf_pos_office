@@ -28,7 +28,7 @@ class Login extends MY_Controller
 		$m_user = new \Model\Storage\User_model();
 		$user = $m_user->where('username_user', trim($username))->with(['detail_user'])->get()->first();
 
-		if($username == $user['username_user']) {
+		if($user && $username == $user['username_user']) {
 			if ( $user['status_user'] == 1 ) {
 				$m_group = new \Model\Storage\Group_model();
 				$group = $m_group->where('id_group', $user['detail_user']['id_group'])->with(['detail_group'])->get()->first();
