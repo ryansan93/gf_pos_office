@@ -83,11 +83,37 @@ class Item extends Public_Controller {
         echo $html;
     }
 
+    /**
+     * Pastikan kolom Satuan (nama satuan) & Pengali (angka konversi) tidak tertukar.
+     */
+    private function validateSatuan($list_satuan)
+    {
+        foreach ($list_satuan as $v_satuan) {
+            $satuan = trim($v_satuan['satuan']);
+            $pengali = trim($v_satuan['pengali']);
+
+            if ( $satuan !== '' && is_numeric($satuan) ) {
+                return 'Kolom Satuan tidak boleh diisi angka (' . $satuan . '). Periksa kembali, kemungkinan tertukar dengan kolom Pengali.';
+            }
+
+            if ( $pengali !== '' && ( !is_numeric($pengali) || $pengali <= 0 ) ) {
+                return 'Kolom Pengali harus diisi angka, bukan "' . $pengali . '". Periksa kembali, kemungkinan tertukar dengan kolom Satuan.';
+            }
+        }
+
+        return null;
+    }
+
     public function save()
     {
         $params = $this->input->post('params');
 
         try {
+            $errSatuan = $this->validateSatuan($params['satuan']);
+            if ( $errSatuan ) {
+                throw new Exception($errSatuan);
+            }
+
             $m_item = new \Model\Storage\Item_model();
             $now = $m_item->getDate();
 
@@ -136,6 +162,11 @@ class Item extends Public_Controller {
         $params = $this->input->post('params');
 
         try {
+            $errSatuan = $this->validateSatuan($params['satuan']);
+            if ( $errSatuan ) {
+                throw new Exception($errSatuan);
+            }
+
             $m_item = new \Model\Storage\Item_model();
             $m_item->where('kode', $params['kode'])->update(
                 array(

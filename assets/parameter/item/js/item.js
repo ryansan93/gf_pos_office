@@ -1,5 +1,38 @@
 var item = {
 	start_up: function () {
+		// Kolom Pengali: hanya boleh angka (blok huruf saat diketik)
+		$(document).on('keypress', '.tbl_satuan .pengali', function(e) {
+			var charCode = (e.which) ? e.which : e.keyCode;
+			var charStr = String.fromCharCode(charCode);
+
+			if ( !/[0-9.,]/.test(charStr) ) {
+				e.preventDefault();
+				return false;
+			}
+		});
+
+		// Beri highlight error saat diketik, bila Satuan diisi angka saja
+		$(document).on('input', '.tbl_satuan .satuan', function() {
+			var val = $.trim( $(this).val() );
+
+			if ( val !== '' && !isNaN(val) ) {
+				$(this).parent().addClass('has-error').attr('title', 'Satuan tidak boleh berupa angka saja');
+			} else {
+				$(this).parent().removeClass('has-error').removeAttr('title');
+			}
+		});
+
+		// Beri highlight error saat diketik, bila Pengali bukan angka / tidak valid
+		$(document).on('input', '.tbl_satuan .pengali', function() {
+			var raw = $.trim( $(this).val() );
+			var val = numeral.unformat(raw);
+
+			if ( raw !== '' && ( isNaN(val) || val <= 0 ) ) {
+				$(this).parent().addClass('has-error').attr('title', 'Pengali harus berupa angka');
+			} else {
+				$(this).parent().removeClass('has-error').removeAttr('title');
+			}
+		});
 	}, // end - start_up
 
 	addRow: function (elm) {
@@ -25,6 +58,28 @@ var item = {
 			$(tr).remove();
 		}
 	}, // end - removeRow
+
+	validateSatuan: function (div) {
+		var errMsg = null;
+
+		$(div).find('.tbl_satuan tbody tr').each(function() {
+			var satuanVal = $.trim( $(this).find('input.satuan').val() );
+			var pengaliVal = $.trim( $(this).find('input.pengali').val() );
+			var pengaliNum = numeral.unformat(pengaliVal);
+
+			if ( satuanVal !== '' && !isNaN(satuanVal) ) {
+				errMsg = 'Kolom Satuan tidak boleh diisi angka (' + satuanVal + '). Periksa kembali, kemungkinan tertukar dengan kolom Pengali.';
+				return false;
+			}
+
+			if ( pengaliVal !== '' && ( isNaN(pengaliNum) || pengaliNum <= 0 ) ) {
+				errMsg = 'Kolom Pengali harus diisi angka, bukan "' + pengaliVal + '". Periksa kembali, kemungkinan tertukar dengan kolom Satuan.';
+				return false;
+			}
+		});
+
+		return errMsg;
+	}, // end - validateSatuan
 
 	modalAddForm: function () {
 		$('.modal').modal('hide');
@@ -90,8 +145,12 @@ var item = {
 			}
 		});
 
+		var errSatuan = item.validateSatuan(div);
+
 		if ( err > 0 ) {
 			bootbox.alert('Harap lengkapi data terlebih dahulu.');
+		} else if ( errSatuan ) {
+			bootbox.alert(errSatuan);
 		} else {
 			bootbox.confirm('Apakah anda yakin ingin menyimpan data ?', function(result) {
 				if ( result ) {
@@ -150,8 +209,12 @@ var item = {
 			}
 		});
 
+		var errSatuan = item.validateSatuan(div);
+
 		if ( err > 0 ) {
 			bootbox.alert('Harap lengkapi data terlebih dahulu.');
+		} else if ( errSatuan ) {
+			bootbox.alert(errSatuan);
 		} else {
 			bootbox.confirm('Apakah anda yakin ingin meng-ubah data ?', function(result) {
 				if ( result ) {
