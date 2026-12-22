@@ -73,199 +73,46 @@ class HistoryTransaksi extends Public_Controller {
             $start_date = $tanggal.' 00:00:00.001';
             $end_date = $tanggal.' 23:59:59.999';
 
+            /*
+             * Semua log milik bill outlet ini. Log menempel pada faktur, pesanan, atau pembayaran.
+             * Berangkat dari log pada tanggal itu, lalu bill dicari lewat primary key.
+             */
             $m_conf = new \Model\Storage\Conf();
-            // $sql = "
-            //     select
-            //         lt.*,
-            //         tbl.kode_faktur,
-            //         j.pesanan_kode
-            //     from log_tables lt
-            //     left join
-            //         (
-            //             select
-            //                 jl1.kode_faktur,
-            //                 jl1.tbl_id,
-            //                 'jual' as tbl_name
-            //             from (
-            //                 select 
-            //                     j.kode_faktur as tbl_id,
-            //                     j.kode_faktur as kode_faktur,
-            //                     j.kode_faktur as kode_faktur_utama,
-            //                     j.tgl_trans
-            //                 from jual j 
-            //                 where 
-            //                     j.tgl_trans between '".$start_date."' and '".$end_date."' and
-            //                     j.branch = '".$branch."' and
-            //                     j.mstatus = 1
-            //                 group by
-            //                     j.kode_faktur,
-            //                     j.tgl_trans
-
-            //                 UNION ALL
-
-            //                 select 
-            //                     jg.faktur_kode_gabungan as tbl_id,
-            //                     jg.faktur_kode_gabungan as kode_faktur,
-            //                     jg.faktur_kode as kode_faktur_utama,
-            //                     j.tgl_trans
-            //                 from jual_gabungan jg
-            //                 right join
-            //                     jual j1
-            //                     on
-            //                         j1.kode_faktur = jg.faktur_kode_gabungan
-            //                 right join
-            //                     (
-            //                         select 
-            //                             j.kode_faktur as kode_faktur,
-            //                             j.tgl_trans
-            //                         from jual j 
-            //                         where 
-            //                             j.tgl_trans between '".$start_date."' and '".$end_date."' and
-            //                             j.branch = '".$branch."' and
-            //                             j.mstatus = 1
-            //                         group by
-            //                             j.kode_faktur,
-            //                             j.tgl_trans
-            //                     ) j
-            //                     on
-            //                         j.kode_faktur = jg.faktur_kode
-            //                 where
-            //                     j1.mstatus = 1
-            //                 group by
-            //                     jg.faktur_kode_gabungan,
-            //                     jg.faktur_kode,
-            //                     j.tgl_trans
-            //             ) jl1
-            //             where
-            //                 jl1.tbl_id is not null
-
-            //             union all
-
-            //             select
-            //                 b.faktur_kode as kode_faktur,
-            //                 cast(b.id as varchar(15)) as tbl_id,
-            //                 'bayar' as tbl_name
-            //             from bayar b
-            //             right join
-            //                 jual j
-            //                 on
-            //                     b.faktur_kode = j.kode_faktur
-            //             where
-            //                 b.mstatus = 1 and
-            //                 j.tgl_trans between '".$start_date."' and '".$end_date."'
-
-            //             union all
-
-            //             select
-            //                 j.kode_faktur,
-            //                 p.kode_pesanan as tbl_id,
-            //                 'pesanan' as tbl_name
-            //             from pesanan p
-            //             right join
-            //                 jual j
-            //                 on
-            //                     p.kode_pesanan = j.pesanan_kode
-            //             where
-            //                 p.mstatus = 0 and
-            //                 j.tgl_trans between '".$start_date."' and '".$end_date."'
-            //         ) tbl
-            //         on
-            //             tbl.tbl_id = lt.tbl_id and
-            //             tbl.tbl_name = lt.tbl_name
-            //     left join
-            //         jual j
-            //         on
-            //             j.kode_faktur = tbl.kode_faktur
-            //     where
-            //         lt.tbl_id is not null and
-            //         lt.kode_faktur is not null and
-            //         lt.waktu between '".$start_date."' and '".$end_date."'
-            //     order by
-            //         tbl.kode_faktur desc,
-            //         lt.waktu desc
-            // ";
-
-            // $sql = "
-            //     select
-            //         lt.*,
-            //         j.kode_faktur,
-            //         j.pesanan_kode
-            //     from 
-            //         (
-            //             select lt1.* from log_tables lt1
-            //             right join
-            //                 (select max(id) as id, user_id, CONVERT(VARCHAR(20), waktu, 120) as waktu from log_tables group by user_id, CONVERT(VARCHAR(20), waktu, 120)) lt2
-            //                 on
-            //                     lt1.id = lt2.id
-            //         ) lt
-            //     right join
-            //         jual j
-            //         on
-            //             j.kode_faktur = lt.tbl_id or
-            //             j.pesanan_kode = lt.tbl_id
-            //     where
-            //         lt.waktu between '".$start_date."' and '".$end_date."' and
-            //         j.branch = '".$branch."'
-            //     order by
-            //         j.kode_faktur desc,
-            //         lt.waktu desc
-            // ";
-
             $sql = "
-                select 
+                select
                     lt.id,
                     lt.tbl_name,
-                    lt_max.tbl_id,
+                    lt.tbl_id,
                     lt.user_id,
                     lt.waktu,
-                    CASE
-                        WHEN lt._action like '%update%' THEN
-                            REPLACE(lt.deskripsi, 'di-delete', 'di-update')
-                        ELSE
-                            lt.deskripsi
-                    END as deskripsi,
+                    lt.deskripsi,
                     lt._action,
-                    lt.keterangan,
-                    lt.verifikasi_id,
-                    lt._json,
-                    j.kode_faktur,
-                    j.pesanan_kode
+                    cast(lt.keterangan as varchar(max)) as keterangan,
+                    coalesce(j.kode_faktur, jb.kode_faktur) as kode_faktur,
+                    coalesce(j.pesanan_kode, jb.pesanan_kode, p.kode_pesanan) as pesanan_kode
                 from log_tables lt
-                right join
-                    (
-                        select 
-                            max(lt.id) as id,
-                            max(lt.tbl_id) as tbl_id,
-                            lt.user_id, 
-                            CONVERT(VARCHAR(20), lt.waktu, 120) as waktu
-                        from log_tables lt
-                        right join
-                            jual j
-                            on
-                                lt.tbl_id = j.kode_faktur 
-                        where
-                            lt.waktu between '".$start_date."' and '".$end_date."' and
-                            j.branch = '".$branch."'
-                        group by 
-                            lt.user_id, 
-                            CONVERT(VARCHAR(20), lt.waktu, 120)
-                    ) lt_max
-                    on
-                        lt_max.id = lt.id
-                left join
-                    jual j
-                    on
-                        j.kode_faktur = lt_max.tbl_id
+                left join jual j
+                    on lt.tbl_name = 'jual' and j.kode_faktur = lt.tbl_id
+                left join pesanan p
+                    on lt.tbl_name = 'pesanan' and p.kode_pesanan = lt.tbl_id
+                left join bayar b
+                    on lt.tbl_name = 'bayar' and b.id = try_cast(lt.tbl_id as bigint)
+                left join jual jb
+                    on jb.kode_faktur = b.faktur_kode
+                where
+                    lt.waktu between ? and ? and
+                    lt.tbl_name in ('jual', 'pesanan', 'bayar') and
+                    coalesce(j.branch, jb.branch, p.branch) = CAST(? AS VARCHAR(10))
                 order by
-                    j.pesanan_kode desc,
-                    j.kode_faktur desc,
-                    lt.waktu desc
+                    pesanan_kode desc,
+                    lt.waktu desc,
+                    lt.id desc
             ";
-            $d_history = $m_conf->hydrateRaw( $sql );
+            $d_history = $m_conf->hydrateRaw( $sql, array($start_date, $end_date, $branch) );
 
             $data = null;
             if ( $d_history->count() > 0 ) {
-                $data = $d_history->toArray();
+                $data = $this->lengkapiRincianBayar( $this->lengkapiFakturPengganti( $d_history->toArray() ) );
 
                 // foreach ($d_history as $key => $value) {
                 //     $key = $value['pesanan_kode'].' | '.$value['kode_faktur'].' | '.$value['waktu'];
@@ -288,5 +135,103 @@ class HistoryTransaksi extends Public_Controller {
         }
 
         display_json( $this->result );
+    }
+
+    /* Faktur yang digantikan faktur lain saat pesanan diedit: isi kode penggantinya */
+    private function lengkapiFakturPengganti($data)
+    {
+        $faktur = array();
+        foreach ($data as $v_data) {
+            if ( $v_data['tbl_name'] == 'jual' && strpos($v_data['deskripsi'], 'di-delete') === 0 ) {
+                $faktur[ $v_data['tbl_id'] ] = $v_data['tbl_id'];
+            }
+        }
+
+        $m_conf = new \Model\Storage\Conf();
+
+        $pengganti = array();
+        foreach (array_chunk(array_values($faktur), 1000) as $chunk) {
+            $tanda = implode(',', array_fill(0, count($chunk), 'CAST(? AS VARCHAR(20))'));
+            $d_jual = $m_conf->hydrateRaw( "select kode_faktur, kode_faktur_asal from jual where kode_faktur_asal in (".$tanda.") order by kode_faktur", $chunk )->toArray();
+
+            foreach ($d_jual as $v_jual) {
+                $pengganti[ $v_jual['kode_faktur_asal'] ] = $v_jual['kode_faktur'];
+            }
+        }
+
+        foreach ($data as $k_data => $v_data) {
+            if ( $v_data['tbl_name'] == 'jual' && isset($pengganti[ $v_data['tbl_id'] ]) ) {
+                $data[ $k_data ]['faktur_pengganti'] = $pengganti[ $v_data['tbl_id'] ];
+            }
+        }
+
+        return $data;
+    }
+
+    /*
+     * Untuk log pembayaran: metode bayarnya, serta id dan metode pembayaran sebelumnya pada bill
+     * yang sama. Diambil terpisah karena bayar dan bayar_det tidak punya index pencarinya.
+     */
+    private function lengkapiRincianBayar($data)
+    {
+        $id_log = array();
+        $faktur = array();
+        foreach ($data as $v_data) {
+            if ( $v_data['tbl_name'] == 'bayar' ) {
+                $id_log[ $v_data['tbl_id'] ] = $v_data['tbl_id'];
+                $faktur[ $v_data['kode_faktur'] ] = $v_data['kode_faktur'];
+            }
+        }
+        if ( empty($id_log) ) {
+            return $data;
+        }
+
+        $m_conf = new \Model\Storage\Conf();
+
+        $sebelum = array();
+        foreach (array_chunk(array_values($faktur), 1000) as $chunk) {
+            $tanda = implode(',', array_fill(0, count($chunk), 'CAST(? AS VARCHAR(20))'));
+            $d_bayar = $m_conf->hydrateRaw( "select id, faktur_kode from bayar where faktur_kode in (".$tanda.") order by id", $chunk )->toArray();
+
+            $terakhir = array();
+            foreach ($d_bayar as $v_bayar) {
+                if ( isset($terakhir[ $v_bayar['faktur_kode'] ]) ) {
+                    $sebelum[ $v_bayar['id'] ] = $terakhir[ $v_bayar['faktur_kode'] ];
+                }
+                $terakhir[ $v_bayar['faktur_kode'] ] = $v_bayar['id'];
+            }
+        }
+
+        $id_bayar = $id_log;
+        foreach ($id_log as $id) {
+            if ( isset($sebelum[ $id ]) ) {
+                $id_bayar[ $sebelum[ $id ] ] = $sebelum[ $id ];
+            }
+        }
+
+        $metode = array();
+        foreach (array_chunk(array_values($id_bayar), 1000) as $chunk) {
+            $tanda = implode(',', array_fill(0, count($chunk), '?'));
+            $d_bayard = $m_conf->hydrateRaw( "select id_header, jenis_bayar, nominal from bayar_det where id_header in (".$tanda.") order by id", $chunk )->toArray();
+
+            foreach ($d_bayard as $v_bayard) {
+                $metode[ $v_bayard['id_header'] ][] = $v_bayard['jenis_bayar'].' '.number_format($v_bayard['nominal'], 0, ',', '.');
+            }
+        }
+
+        foreach ($data as $k_data => $v_data) {
+            if ( $v_data['tbl_name'] != 'bayar' ) {
+                continue;
+            }
+
+            $id = $v_data['tbl_id'];
+            $id_sebelum = isset($sebelum[ $id ]) ? $sebelum[ $id ] : null;
+
+            $data[ $k_data ]['rincian_bayar'] = isset($metode[ $id ]) ? implode(' + ', $metode[ $id ]) : null;
+            $data[ $k_data ]['id_bayar_sebelum'] = $id_sebelum;
+            $data[ $k_data ]['rincian_sebelum'] = isset($metode[ $id_sebelum ]) ? implode(' + ', $metode[ $id_sebelum ]) : '-';
+        }
+
+        return $data;
     }
 }
